@@ -16,7 +16,7 @@ Dark   ──click tray icon──▶  Light
 - **یک کلیک = تغییر تم** — بدون باز کردن Settings ویندوز
 - **آیکون هوشمند**: ماه وقتی ویندوز روشن است (کلیک → تیره)، خورشید وقتی تیره است (کلیک → روشن)
 - **پاپ‌آپ کوچک (۳۴۰×۲۳۲)** — به‌جای پنجره کامل: فقط سوییچ Light/Dark، گزینه «Start with Windows» و لینک Settings ویندوز
-- **مصرف رم در حد کیلوبایت**: در حالت tray فقط **~۱۵۰ کیلوبایت** working set (همان «Memory» در Task Manager) و ~۲.۳MB حافظه تخصیص‌یافته، با **صفر** پروسه `msedgewebview2.exe`. پنل با کلیک بیرون مخفی می‌شود و پس از ۲ دقیقه نابود می‌شود؛ دکمه ✕ فوراً آن را نابود می‌کند
+- **مصرف رم در حد کیلوبایت**: در حالت tray فقط **~۱۵۰ کیلوبایت** working set (همان «Memory» در Task Manager) و ~۲.۳MB حافظه تخصیص‌یافته، با **صفر** پروسه `msedgewebview2.exe`. پنل با کلیک بیرون مخفی می‌شود و پس از ۱۰ ثانیه نابود می‌شود؛ دکمه ✕ فوراً آن را نابود می‌کند
 - **تشخیص تغییر خارجی**: تغییر تم از Settings ویندوز فوراً شناسایی می‌شود (WM_SETTINGCHANGE)
 - **Single Instance**: اجرای دوباره، پنل نسخه فعال را نشان می‌دهد
 - **بدون Administrator** — همه عملیات در HKCU
@@ -66,7 +66,7 @@ npm run build          # تایپ‌چک + بیلد فرانت‌اند
 npm run tauri:build    # ساخت نصب‌کننده NSIS
 ```
 
-خروجی: `src-tauri/target/release/bundle/nsis/Windows Theme Switcher_2.1.3_x64-setup.exe`
+خروجی: `src-tauri/target/release/bundle/nsis/Windows Theme Switcher_2.1.4_x64-setup.exe`
 
 ## 🖱️ استفاده
 

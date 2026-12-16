@@ -1,6 +1,6 @@
 [package]
 name = "windows-theme-switcher"
-version = "2.1.3"
+version = "2.1.4"
 description = "One-click Windows Light/Dark theme switcher with system tray"
 authors = ["DashAkoul"]
 edition = "2021"

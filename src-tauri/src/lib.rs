@@ -238,7 +238,9 @@ pub fn ensure_panel(app: &AppHandle) -> Option<WebviewWindow> {
 }
 
 /// How long a hidden panel stays alive before its webview is released.
-const IDLE_DESTROY_SECS: u64 = 120;
+/// The WebView2 processes cost ~300 MB while they exist, so this is kept short;
+/// a reopen within the window is instant, a cold reopen takes about 0.6 s.
+const IDLE_DESTROY_SECS: u64 = 10;
 
 /// True while an idle-destroy timer is pending, so repeated hide events do
 /// not spawn one thread each.
