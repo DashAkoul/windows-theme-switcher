@@ -82,7 +82,7 @@ npm run build          # تایپ‌چک + بیلد فرانت‌اند
 npm run tauri:build    # ساخت نصب‌کننده NSIS
 ```
 
-خروجی: `src-tauri/target/release/bundle/nsis/Windows Theme Switcher_2.1.4_x64-setup.exe`
+خروجی: `src-tauri/target/release/bundle/nsis/Windows Theme Switcher_2.2.0_x64-setup.exe`
 
 ## 🖱️ استفاده
 

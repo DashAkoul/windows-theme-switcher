@@ -1,6 +1,6 @@
 [package]
 name = "windows-theme-switcher"
-version = "2.1.4"
+version = "2.2.0"
 description = "One-click Windows Light/Dark theme switcher with system tray"
 authors = ["DashAkoul"]
 edition = "2021"
@@ -40,6 +40,10 @@ features = [
   "Win32_UI_Shell",
   "Win32_UI_WindowsAndMessaging",
 ]
+
+[dev-dependencies]
+base64 = "0.22"
+minisign-verify = "0.3"
 
 [profile.release]
 panic = "abort"

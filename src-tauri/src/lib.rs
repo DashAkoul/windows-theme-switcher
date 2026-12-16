@@ -20,6 +20,8 @@ mod monitor;
 mod registry;
 mod theme;
 mod tray;
+#[cfg(test)]
+mod update_tests;
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
