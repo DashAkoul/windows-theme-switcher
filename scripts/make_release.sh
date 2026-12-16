@@ -7,11 +7,15 @@
 #   - built installer in src-tauri/target/release/bundle/nsis/
 #
 # Usage:
-#   bash scripts/make_release.sh <version> <path-to-setup.exe>
+#   bash scripts/make_release.sh <version> <path-to-setup.exe> [--release]
 
 set -euo pipefail
 
-VERSION="${1:-1.0.0}"
+if [ -z "${1:-}" ]; then
+    echo "usage: bash scripts/make_release.sh <version> [path-to-setup.exe] [--release]" >&2
+    exit 1
+fi
+VERSION="$1"
 INSTALLER="${2:-src-tauri/target/release/bundle/nsis/Windows Theme Switcher_${VERSION}_x64-setup.exe}"
 KEY=".tauri/themeswitcher.key"
 REPO="DashAkoul/windows-theme-switcher"

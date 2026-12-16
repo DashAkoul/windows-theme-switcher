@@ -12,8 +12,15 @@ use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent}
 use tauri::{AppHandle, Emitter, Manager};
 
 use crate::config::{AppConfig, DARK_PROFILE_ID, LIGHT_PROFILE_ID};
+use crate::error::AppError;
 use crate::theme::ThemeState;
 use crate::AppState;
+
+/// Tell the panel about a failed tray action. The payload matches the
+/// `{ code, message }` shape the frontend's `onThemeError` expects.
+fn emit_error(app: &AppHandle, e: &AppError) {
+    let _ = app.emit("theme-error", serde_json::json!({ "code": e.code, "message": e.message }));
+}
 
 /// Moon icon - shown while Windows is in Light mode (click switches to Dark).
 const ICON_MOON: &[u8] = include_bytes!("../icons/tray-moon.png");
@@ -118,7 +125,7 @@ pub fn build(app: &AppHandle) -> tauri::Result<()> {
             {
                 if let Err(e) = crate::commands::toggle_theme_inner(tray.app_handle()) {
                     crate::logger::error(format!("tray toggle failed: {e}"));
-                    let _ = tray.app_handle().emit("theme-error", e.message.clone());
+                    emit_error(tray.app_handle(), &e);
                 }
                 // The toggle rebuilds the menu and swaps the icon; release
                 // those pages once the broadcast has finished.
@@ -142,24 +149,27 @@ fn handle_menu_event(app: &AppHandle, id: &str) {
         "switch" => {
             if let Err(e) = crate::commands::toggle_theme_inner(app) {
                 crate::logger::error(format!("menu toggle failed: {e}"));
-                let _ = app.emit("theme-error", e.message.clone());
+                emit_error(app, &e);
             }
         }
         "light" => {
             if let Err(e) = crate::commands::apply_profile_inner(app, LIGHT_PROFILE_ID) {
                 crate::logger::error(format!("menu apply(light) failed: {e}"));
-                let _ = app.emit("theme-error", e.message.clone());
+                emit_error(app, &e);
             }
         }
         "dark" => {
             if let Err(e) = crate::commands::apply_profile_inner(app, DARK_PROFILE_ID) {
                 crate::logger::error(format!("menu apply(dark) failed: {e}"));
-                let _ = app.emit("theme-error", e.message.clone());
+                emit_error(app, &e);
             }
         }
         "panel" => crate::show_panel(app),
         "autostart" => {
-            let _ = crate::commands::toggle_autostart_inner(app);
+            if let Err(e) = crate::commands::toggle_autostart_inner(app) {
+                crate::logger::error(format!("autostart toggle failed: {e}"));
+                emit_error(app, &e);
+            }
         }
         "exit" => {
             crate::logger::info("exit requested from tray");

@@ -69,37 +69,52 @@ pub fn apply_profile_inner(app: &AppHandle, id: &str) -> AppResult<ThemeState> {
     Ok(new_state)
 }
 
-pub fn toggle_autostart_inner(app: &AppHandle) -> AppResult<bool> {
+/// Persist `next` as the new config. Order: Run key, then config file, then
+/// memory. If the file cannot be written, the Run key is restored to
+/// `previous`, so the registry, the file and the in-memory state keep agreeing.
+fn commit_config(app: &AppHandle, previous: &AppConfig, next: &AppConfig) -> AppResult<()> {
     let app_state = app.state::<AppState>();
+    next.validate()?;
+
     let exe = std::env::current_exe()
         .map_err(|e| AppError::new(ErrorCode::Autostart, e.to_string()))?;
     let exe_path = exe.to_string_lossy().to_string();
 
-    // Read the current value without mutating it: the in-memory state must not
-    // claim a value the registry refused to accept.
-    let new_value = !app_state
+    crate::autostart::set_enabled(&exe_path, next.settings.start_with_windows)?;
+
+    if let Err(e) = next.save(&app_state.config_path) {
+        if let Err(rollback) =
+            crate::autostart::set_enabled(&exe_path, previous.settings.start_with_windows)
+        {
+            crate::logger::warn(format!("autostart rollback failed: {rollback}"));
+        }
+        return Err(e);
+    }
+
+    *app_state.config.lock().unwrap_or_else(|e| e.into_inner()) = next.clone();
+    Ok(())
+}
+
+pub fn toggle_autostart_inner(app: &AppHandle) -> AppResult<bool> {
+    let app_state = app.state::<AppState>();
+    let previous = app_state
         .config
         .lock()
         .unwrap_or_else(|e| e.into_inner())
-        .settings
-        .start_with_windows;
+        .clone();
 
-    crate::autostart::set_enabled(&exe_path, new_value)?;
+    let mut next = previous.clone();
+    next.settings.start_with_windows = !previous.settings.start_with_windows;
+    commit_config(app, &previous, &next)?;
 
-    // Update memory under the lock, but write the file outside it.
-    let snapshot = {
-        let mut config = app_state.config.lock().unwrap_or_else(|e| e.into_inner());
-        config.settings.start_with_windows = new_value;
-        config.clone()
-    };
-    let _ = snapshot.save(&app_state.config_path);
-
+    let new_value = next.settings.start_with_windows;
     crate::logger::info(format!("autostart set to {new_value}"));
 
-    // The menu carries a checkmark for this setting, so rebuild it - without
-    // this the tick stayed on the old value until some other event happened.
+    // The menu carries a checkmark for this setting, so rebuild it, and tell
+    // an open panel so its toggle does not show the old value.
     let current = theme::read_theme_state().unwrap_or_else(|_| fallback_state());
     crate::tray::refresh(app, &current);
+    let _ = app.emit("settings-changed", &next);
 
     Ok(new_value)
 }
@@ -154,26 +169,16 @@ pub fn save_settings(app: AppHandle, settings: crate::config::Settings) -> AppRe
         .unwrap_or_else(|e| e.into_inner())
         .clone();
 
-    let mut config = previous.clone();
-    config.settings = settings;
+    let mut next = previous.clone();
+    next.settings = settings;
+    commit_config(&app, &previous, &next)?;
 
-    // Apply the autostart change *before* persisting: if the Run key cannot
-    // be written (policy, endpoint protection) we must not leave a config
-    // file that claims autostart is on while the registry says otherwise.
-    if let Ok(exe) = std::env::current_exe() {
-        let exe_path = exe.to_string_lossy().to_string();
-        crate::autostart::set_enabled(&exe_path, config.settings.start_with_windows)?;
-    }
-
-    config.save(&app_state.config_path)?;
-    *app_state.config.lock().unwrap_or_else(|e| e.into_inner()) = config.clone();
-
-    if previous.settings.start_with_windows != config.settings.start_with_windows {
+    if previous.settings.start_with_windows != next.settings.start_with_windows {
         let current = theme::read_theme_state().unwrap_or_else(|_| fallback_state());
         crate::tray::refresh(&app, &current);
     }
 
-    Ok(config)
+    Ok(next)
 }
 
 /// Neutral state used when the registry cannot be read (never fails the UI).

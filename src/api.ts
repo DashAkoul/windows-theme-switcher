@@ -83,6 +83,12 @@ export function onThemeChanged(cb: (state: ThemeState) => void): Promise<() => v
   return Promise.all([a, b]).then(() => () => offs.forEach((off) => off()));
 }
 
+/** Subscribe to settings changed outside the panel (e.g. the tray autostart item). */
+export function onSettingsChanged(cb: (config: AppConfig) => void): Promise<() => void> {
+  if (!isTauri()) return Promise.resolve(() => {});
+  return listen<AppConfig>("settings-changed", (e) => cb(e.payload));
+}
+
 /**
  * Subscribe to failures reported by the tray (a left click or a menu item
  * can fail while the panel is open; without this they were only logged).

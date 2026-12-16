@@ -1,7 +1,15 @@
 // The whole UI: a compact tray popup with the Light / Dark switch.
 
 import { useCallback, useEffect, useState } from "react";
-import { api, closePanel, errorMessage, isTauri, onThemeChanged, onThemeError } from "../api";
+import {
+  api,
+  closePanel,
+  errorMessage,
+  isTauri,
+  onSettingsChanged,
+  onThemeChanged,
+  onThemeError,
+} from "../api";
 import { MoonIcon, PanelHeader, SunIcon, Toggle } from "../components/controls";
 import type { AppStateResponse } from "../types";
 import { DARK_PROFILE_ID, LIGHT_PROFILE_ID } from "../types";
@@ -15,17 +23,28 @@ export function Panel({ initial }: { initial: AppStateResponse }) {
 
   // Windows (or the tray) may change the theme while the panel is open.
   useEffect(() => {
-    let offTheme: (() => void) | undefined;
-    let offError: (() => void) | undefined;
-    void onThemeChanged((current) => {
-      setState((prev) => ({ ...prev, current }));
-    }).then((fn) => (offTheme = fn));
+    // `disposed` guards against unmounting before a listen() promise resolves;
+    // such a listener would otherwise never be removed.
+    let disposed = false;
+    const offs: (() => void)[] = [];
+    const track = (p: Promise<() => void>) =>
+      void p.then((off) => {
+        if (disposed) off();
+        else offs.push(off);
+      });
+    track(
+      onThemeChanged((current) => {
+        setState((prev) => ({ ...prev, current }));
+      })
+    );
     // Tray clicks and menu items report failures through this event; without
     // a listener the user would never see them.
-    void onThemeError((message) => setError(message)).then((fn) => (offError = fn));
+    track(onThemeError((message) => setError(message)));
+    // The tray autostart item changes the setting while the panel may be open.
+    track(onSettingsChanged((config) => setState((prev) => ({ ...prev, config }))));
     return () => {
-      offTheme?.();
-      offError?.();
+      disposed = true;
+      offs.forEach((off) => off());
     };
   }, []);
 

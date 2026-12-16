@@ -59,32 +59,42 @@ pub fn sync(exe_path: &str, enabled: bool) -> AppResult<bool> {
 pub fn set_enabled(exe_path: &str, enabled: bool) -> AppResult<()> {
     if enabled {
         // Quote the path so spaces in the folder name are handled.
-        let value = format!("\"{exe_path}\"");
-        let (key, _) = RegKey::predef(HKEY_CURRENT_USER)
-            .create_subkey(registry::RUN_KEY)
-            .map_err(|e| AppError::new(crate::error::ErrorCode::Autostart, e.to_string()))?;
-        key.set_value(RUN_VALUE_NAME, &value)
-            .map_err(|e| AppError::new(crate::error::ErrorCode::Autostart, e.to_string()))?;
+        write_run_value(&run_value_for(exe_path))
     } else {
-        // Remove the value; ignore "not found" (already disabled).
-        match RegKey::predef(HKEY_CURRENT_USER)
-            .open_subkey_with_flags(registry::RUN_KEY, KEY_WRITE)
-        {
-            Ok(key) => match key.delete_value(RUN_VALUE_NAME) {
-                Ok(()) => {}
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-                Err(e) => {
-                    return Err(AppError::new(
-                        crate::error::ErrorCode::Autostart,
-                        e.to_string(),
-                    ))
-                }
-            },
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-            Err(e) => return Err(AppError::new(crate::error::ErrorCode::Autostart, e.to_string())),
-        }
+        remove_run_value()
     }
-    Ok(())
+}
+
+/// Put back exactly what [`current_command`] returned earlier (`None` means
+/// the value must be absent). Used by tests so the user's entry is restored
+/// byte-for-byte instead of being rebuilt from a different exe path.
+#[cfg(test)]
+fn restore_run_value(original: Option<&str>) -> AppResult<()> {
+    match original {
+        Some(value) => write_run_value(value),
+        None => remove_run_value(),
+    }
+}
+
+fn write_run_value(value: &str) -> AppResult<()> {
+    let (key, _) = RegKey::predef(HKEY_CURRENT_USER)
+        .create_subkey(registry::RUN_KEY)
+        .map_err(|e| AppError::new(crate::error::ErrorCode::Autostart, e.to_string()))?;
+    key.set_value(RUN_VALUE_NAME, &value.to_string())
+        .map_err(|e| AppError::new(crate::error::ErrorCode::Autostart, e.to_string()))
+}
+
+fn remove_run_value() -> AppResult<()> {
+    // Ignore "not found" (already disabled).
+    match RegKey::predef(HKEY_CURRENT_USER).open_subkey_with_flags(registry::RUN_KEY, KEY_WRITE) {
+        Ok(key) => match key.delete_value(RUN_VALUE_NAME) {
+            Ok(()) => Ok(()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(e) => Err(AppError::new(crate::error::ErrorCode::Autostart, e.to_string())),
+        },
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(AppError::new(crate::error::ErrorCode::Autostart, e.to_string())),
+    }
 }
 
 /// Format the Run value for a given exe path (exposed for tests).
@@ -106,6 +116,16 @@ mod tests {
         RUN_KEY_LOCK.lock().unwrap_or_else(|e| e.into_inner())
     }
 
+    /// Restores the Run value when dropped, so a failing assertion (panic)
+    /// does not leave the test's value behind in the real registry.
+    struct RestoreRunValue(Option<String>);
+
+    impl Drop for RestoreRunValue {
+        fn drop(&mut self) {
+            let _ = restore_run_value(self.0.as_deref());
+        }
+    }
+
     #[test]
     fn run_value_is_quoted() {
         assert_eq!(
@@ -117,65 +137,53 @@ mod tests {
     #[test]
     fn sync_rewrites_a_stale_path() {
         let _guard = lock_run_key();
-        // Uses the real Run key but always restores the previous value.
+        // Uses the real Run key; the original value is restored byte-for-byte.
         let exe = std::env::current_exe().unwrap();
         let exe_path = exe.to_string_lossy().to_string();
-        let original = current_command();
+        let _restore = RestoreRunValue(current_command());
 
         // A stale entry for a path that does not exist.
-        match set_enabled(r"C:\definitely\not\here\old.exe", true) {
+        let stale = r"C:\definitely\not\here\old.exe";
+        match set_enabled(stale, true) {
             Ok(()) => {
                 assert_eq!(
                     current_command().as_deref(),
-                    Some("\"C:\\definitely\\not\\here\\old.exe\"")
+                    Some(run_value_for(stale).as_str())
                 );
                 // sync must notice the mismatch and rewrite it.
                 let changed = sync(&exe_path, true).unwrap();
                 assert!(changed);
-                assert_eq!(current_command().as_deref(), Some(format!("\"{exe_path}\"").as_str()));
+                assert_eq!(current_command().as_deref(), Some(run_value_for(&exe_path).as_str()));
                 // A second sync is a no-op.
                 assert!(!sync(&exe_path, true).unwrap());
             }
             Err(e) => eprintln!("skipping sync test (environment restriction): {e}"),
         }
 
-        // restore
-        match original {
-            Some(cmd) => {
-                let _ = set_enabled(cmd.trim_matches('"'), true);
-            }
-            None => {
-                let _ = set_enabled(&exe_path, false);
-            }
-        }
     }
 
     #[test]
     fn enable_disable_roundtrip() {
         let _guard = lock_run_key();
-        // Uses the real Run key but restores the original state afterwards.
+        // Uses the real Run key; the original value is restored byte-for-byte.
         // Some hardened environments (endpoint protection, sandboxed CI)
         // forbid writes to autorun locations; in that case we verify the
         // failure is reported cleanly instead of panicking.
         let exe = std::env::current_exe().unwrap();
         let exe_path = exe.to_string_lossy().to_string();
-
-        let was_enabled = is_enabled();
+        let _restore = RestoreRunValue(current_command());
 
         match set_enabled(&exe_path, true) {
             Ok(()) => {
                 assert!(is_enabled());
                 set_enabled(&exe_path, false).unwrap();
                 assert!(!is_enabled());
-                // restore original state
-                if was_enabled {
-                    let _ = set_enabled(&exe_path, true);
-                }
             }
             Err(e) => {
                 assert_eq!(e.code, crate::error::ErrorCode::Autostart);
                 eprintln!("skipping Run key roundtrip (environment restriction): {e}");
             }
         }
+
     }
 }
