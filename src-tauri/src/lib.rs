@@ -22,7 +22,7 @@ mod theme;
 mod tray;
 
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
 
 use tauri::{AppHandle, Manager, WebviewWindow};
@@ -39,6 +39,10 @@ static LAST_SHOWN_MS: AtomicU64 = AtomicU64::new(0);
 
 /// Grace period (ms) during which an early focus loss is ignored.
 const FOCUS_GRACE_MS: u64 = 700;
+
+/// True while the wallpaper file dialog is open. The dialog takes focus from
+/// the panel; hiding the panel then would drop the pending dialog result.
+pub static PICKER_OPEN: AtomicBool = AtomicBool::new(false);
 
 /// Monotonic milliseconds since the first call.
 ///
@@ -80,6 +84,7 @@ pub fn run() {
 
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_dialog::init())
         .setup(setup)
         .invoke_handler(tauri::generate_handler![
             commands::get_app_state,
@@ -87,6 +92,8 @@ pub fn run() {
             commands::apply_profile,
             commands::save_settings,
             commands::open_windows_settings,
+            commands::pick_wallpaper,
+            commands::clear_wallpaper,
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application");
@@ -163,7 +170,7 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
 const PANEL_W: f64 = 340.0;
 /// Panel height: tall enough for the cards, the toggle, the link, a two-line
 /// error message and the footer, without leaving a big empty gap.
-const PANEL_H: f64 = 232.0;
+const PANEL_H: f64 = 248.0;
 
 /// Create the panel on demand (or return the existing one).
 ///
@@ -202,6 +209,9 @@ pub fn ensure_panel(app: &AppHandle) -> Option<WebviewWindow> {
             let window_for_events = window.clone();
             window.on_window_event(move |event| match event {
                 tauri::WindowEvent::Focused(false) => {
+                    if PICKER_OPEN.load(Ordering::SeqCst) {
+                        return;
+                    }
                     // Ignore the spurious focus loss that can arrive while the
                     // window is still becoming foreground right after `show()`.
                     let since_shown = now_ms().saturating_sub(LAST_SHOWN_MS.load(Ordering::Relaxed));

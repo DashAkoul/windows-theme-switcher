@@ -142,6 +142,65 @@ button {
   flex: 0 0 auto;
 }
 
+.mode-col {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.wall {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 20px;
+}
+
+.wall-pick {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 20px;
+  padding: 0 4px;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-dim);
+  font-size: 11px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+
+.wall-pick:hover:not(:disabled) {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.wall-clear {
+  flex: 0 0 18px;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-dim);
+  font-size: 14px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.wall-clear:hover:not(:disabled) {
+  background: var(--hover);
+  color: var(--danger);
+}
+
+.wall button:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+
 .mode {
   display: flex;
   flex-direction: column;

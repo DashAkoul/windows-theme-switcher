@@ -58,6 +58,15 @@ export const api = {
     if (!isTauri()) return Promise.resolve(mockState().config);
     return invoke<AppConfig>("save_settings", { settings });
   },
+  /** Ask for an image for mode `id`. Resolves to null when the dialog is cancelled. */
+  pickWallpaper(id: string): Promise<AppConfig | null> {
+    if (!isTauri()) return Promise.resolve(mockState().config);
+    return invoke<AppConfig | null>("pick_wallpaper", { id });
+  },
+  clearWallpaper(id: string): Promise<AppConfig> {
+    if (!isTauri()) return Promise.resolve(mockState().config);
+    return invoke<AppConfig>("clear_wallpaper", { id });
+  },
   openWindowsSettings(): Promise<void> {
     if (!isTauri()) return Promise.resolve();
     return invoke<void>("open_windows_settings");

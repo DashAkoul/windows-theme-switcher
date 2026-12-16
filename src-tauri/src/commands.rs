@@ -4,9 +4,11 @@
 //! that takes `&AppHandle` so the same logic can be called from tray event
 //! handlers (which have no `State` parameter).
 
+use std::sync::atomic::Ordering;
 use std::time::Instant;
 
-use tauri::{AppHandle, Emitter, Manager};
+use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
+use tauri_plugin_dialog::DialogExt;
 
 use crate::config::{AppConfig, DARK_PROFILE_ID, LIGHT_PROFILE_ID};
 use crate::error::{AppError, AppResult, ErrorCode};
@@ -93,6 +95,80 @@ fn commit_config(app: &AppHandle, previous: &AppConfig, next: &AppConfig) -> App
 
     *app_state.config.lock().unwrap_or_else(|e| e.into_inner()) = next.clone();
     Ok(())
+}
+
+/// Store `wallpaper` on the profile `id` (`None` clears it) and persist.
+fn set_profile_wallpaper(
+    app: &AppHandle,
+    id: &str,
+    wallpaper: Option<String>,
+) -> AppResult<AppConfig> {
+    let app_state = app.state::<AppState>();
+    let previous = app_state
+        .config
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone();
+
+    let mut next = previous.clone();
+    next.profile_mut(id)
+        .ok_or_else(|| AppError::new(ErrorCode::ProfileNotFound, format!("profile '{id}' not found")))?
+        .wallpaper = wallpaper;
+    commit_config(app, &previous, &next)?;
+    Ok(next)
+}
+
+/// Ask the user for an image and make it the wallpaper of mode `id`.
+/// Resolves to `None` when the dialog is cancelled.
+///
+/// Async on purpose: the dialog blocks until closed, and a synchronous
+/// command would freeze the UI thread for that whole time.
+#[tauri::command]
+pub async fn pick_wallpaper(
+    app: AppHandle,
+    window: WebviewWindow,
+    id: String,
+) -> AppResult<Option<AppConfig>> {
+    let exists = app
+        .state::<AppState>()
+        .config
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .profile(&id)
+        .is_some();
+    if !exists {
+        return Err(AppError::new(
+            ErrorCode::ProfileNotFound,
+            format!("profile '{id}' not found"),
+        ));
+    }
+
+    // The native dialog takes focus away from the panel. Tell the focus
+    // handler not to hide the panel (and so lose the pending result).
+    crate::PICKER_OPEN.store(true, Ordering::SeqCst);
+    let picked = app
+        .dialog()
+        .file()
+        .set_parent(&window)
+        .set_title("Choose wallpaper")
+        .add_filter("Images", &["jpg", "jpeg", "png", "bmp"])
+        .blocking_pick_file();
+    crate::PICKER_OPEN.store(false, Ordering::SeqCst);
+
+    let Some(file) = picked else {
+        return Ok(None);
+    };
+    let path = file
+        .into_path()
+        .map_err(|e| AppError::new(ErrorCode::Io, e.to_string()))?;
+    set_profile_wallpaper(&app, &id, Some(path.to_string_lossy().to_string())).map(Some)
+}
+
+/// Remove the wallpaper of mode `id`. The current desktop wallpaper is left
+/// alone; the mode simply stops changing it.
+#[tauri::command]
+pub fn clear_wallpaper(app: AppHandle, id: String) -> AppResult<AppConfig> {
+    set_profile_wallpaper(&app, &id, None)
 }
 
 pub fn toggle_autostart_inner(app: &AppHandle) -> AppResult<bool> {

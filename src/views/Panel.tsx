@@ -11,8 +11,11 @@ import {
   onThemeError,
 } from "../api";
 import { MoonIcon, PanelHeader, SunIcon, Toggle } from "../components/controls";
-import type { AppStateResponse } from "../types";
+import type { AppConfig, AppStateResponse } from "../types";
 import { DARK_PROFILE_ID, LIGHT_PROFILE_ID } from "../types";
+
+/** File name part of a Windows or POSIX path. */
+const fileName = (path: string): string => path.split(/[\\/]/).pop() || path;
 
 export function Panel({ initial }: { initial: AppStateResponse }) {
   const [state, setState] = useState<AppStateResponse>(initial);
@@ -101,6 +104,41 @@ export function Panel({ initial }: { initial: AppStateResponse }) {
     [busy]
   );
 
+  // Pick the wallpaper for one mode. If that mode is the active one, apply it
+  // straight away so the change is visible.
+  const chooseWallpaper = useCallback(
+    async (id: string) => {
+      if (busy) return;
+      setBusy(id);
+      setError(null);
+      let config: AppConfig | null = null;
+      try {
+        config = await api.pickWallpaper(id);
+      } catch (e) {
+        setError(errorMessage(e));
+      } finally {
+        setBusy(null);
+      }
+      if (!config) return; // cancelled
+      setState((prev) => ({ ...prev, config }));
+      if ((id === LIGHT_PROFILE_ID) === isLight) await apply(id);
+    },
+    [busy, isLight, apply]
+  );
+
+  const clearWallpaper = useCallback(
+    async (id: string) => {
+      setError(null);
+      try {
+        const config = await api.clearWallpaper(id);
+        setState((prev) => ({ ...prev, config }));
+      } catch (e) {
+        setError(errorMessage(e));
+      }
+    },
+    []
+  );
+
   const setAutostart = useCallback(
     async (enabled: boolean) => {
       setError(null);
@@ -123,28 +161,50 @@ export function Panel({ initial }: { initial: AppStateResponse }) {
 
       <div className="panel-body">
         <div className="mode-grid" role="radiogroup" aria-label="Windows theme">
-          <button
-            type="button"
-            role="radio"
-            aria-checked={isLight}
-            className={`mode${isLight ? " active" : ""}`}
-            disabled={busy !== null}
-            onClick={() => apply(LIGHT_PROFILE_ID)}
-          >
-            <SunIcon size={22} />
-            <span>Light</span>
-          </button>
-          <button
-            type="button"
-            role="radio"
-            aria-checked={!isLight}
-            className={`mode${!isLight ? " active" : ""}`}
-            disabled={busy !== null}
-            onClick={() => apply(DARK_PROFILE_ID)}
-          >
-            <MoonIcon size={22} />
-            <span>Dark</span>
-          </button>
+          {[
+            { id: LIGHT_PROFILE_ID, label: "Light", active: isLight, icon: <SunIcon size={22} /> },
+            { id: DARK_PROFILE_ID, label: "Dark", active: !isLight, icon: <MoonIcon size={22} /> },
+          ].map((mode) => {
+            const wallpaper = state.config.profiles[mode.id]?.wallpaper ?? null;
+            return (
+              <div className="mode-col" key={mode.id}>
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={mode.active}
+                  className={`mode${mode.active ? " active" : ""}`}
+                  disabled={busy !== null}
+                  onClick={() => apply(mode.id)}
+                >
+                  {mode.icon}
+                  <span>{mode.label}</span>
+                </button>
+                <div className="wall">
+                  <button
+                    type="button"
+                    className="wall-pick"
+                    disabled={busy !== null}
+                    title={wallpaper ?? `Choose the ${mode.label} wallpaper`}
+                    onClick={() => void chooseWallpaper(mode.id)}
+                  >
+                    {wallpaper ? fileName(wallpaper) : "Set wallpaper…"}
+                  </button>
+                  {wallpaper && (
+                    <button
+                      type="button"
+                      className="wall-clear"
+                      disabled={busy !== null}
+                      aria-label={`Remove ${mode.label} wallpaper`}
+                      title="Remove wallpaper"
+                      onClick={() => void clearWallpaper(mode.id)}
+                    >
+                      ×
+                    </button>
+                  )}
+                </div>
+              </div>
+            );
+          })}
         </div>
 
         <div className="row">
